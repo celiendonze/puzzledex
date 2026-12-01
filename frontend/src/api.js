@@ -21,7 +21,11 @@ export async function request(endpoint, options = {}) {
     let errorDetail = 'Une erreur est survenue';
     try {
       const errJson = await response.json();
-      errorDetail = errJson.detail || errorDetail;
+      if (Array.isArray(errJson.detail)) {
+        errorDetail = errJson.detail.map(e => e.msg || JSON.stringify(e)).join(', ');
+      } else if (typeof errJson.detail === 'string' && errJson.detail) {
+        errorDetail = errJson.detail;
+      }
     } catch (_) {}
     throw new Error(errorDetail);
   }
@@ -33,6 +37,16 @@ export async function request(endpoint, options = {}) {
   return response.json();
 }
 
+// Utilitaire pour formater une Date au format attendu par <input type="datetime-local"> (heure locale)
+export function toLocalDateTimeInput(dateInput = new Date()) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(d.getTime())) {
+    return toLocalDateTimeInput(new Date());
+  }
+  const offsetMs = d.getTimezoneOffset() * 60000;
+  return new Date(d.getTime() - offsetMs).toISOString().slice(0, 16);
+}
+
 // --- PUZZLES ---
 export function getPuzzles(params = {}) {
   const query = new URLSearchParams();
@@ -41,7 +55,8 @@ export function getPuzzles(params = {}) {
       query.append(key, val);
     }
   });
-  return request(`/puzzles?${query.toString()}`);
+  const qs = query.toString();
+  return request(qs ? `/puzzles?${qs}` : '/puzzles');
 }
 
 export function getPuzzle(id) {
@@ -91,6 +106,26 @@ export function addManualTime(puzzleId, data) {
   return request(`/puzzles/${puzzleId}/manual-time`, {
     method: 'POST',
     body: data,
+  });
+}
+
+// --- CHRONOMÈTRE PERSISTÉ EN BASE (MULTI-APPAREILS) ---
+export function startAssemblyTimer(assemblyId) {
+  return request(`/assemblies/${assemblyId}/timer/start`, { method: 'POST' });
+}
+
+export function pauseAssemblyTimer(assemblyId) {
+  return request(`/assemblies/${assemblyId}/timer/pause`, { method: 'POST' });
+}
+
+export function resetAssemblyTimer(assemblyId) {
+  return request(`/assemblies/${assemblyId}/timer/reset`, { method: 'POST' });
+}
+
+export function finishAssemblyTimer(assemblyId, notes = null) {
+  return request(`/assemblies/${assemblyId}/timer/finish`, {
+    method: 'POST',
+    body: { notes: notes || null },
   });
 }
 

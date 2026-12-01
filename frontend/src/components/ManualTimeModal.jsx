@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { X, Clock, Trophy, Plus, CheckCircle2, Calendar } from 'lucide-react';
-import { addManualTime } from '../api';
+import { X, Clock, Trophy, CheckCircle2 } from 'lucide-react';
+import { addManualTime, toLocalDateTimeInput } from '../api';
 import confetti from 'canvas-confetti';
 
 export default function ManualTimeModal({
@@ -10,9 +10,7 @@ export default function ManualTimeModal({
   onSaved,
   defaultAssemblyId = null,
 }) {
-  if (!isOpen || !puzzle) return null;
-
-  const assemblies = puzzle.assemblies || [];
+  const assemblies = puzzle?.assemblies || [];
   const activeAssembly = assemblies.find(a => a.status === 'in_progress');
 
   const [targetType, setTargetType] = useState(() => {
@@ -21,16 +19,19 @@ export default function ManualTimeModal({
     return 'new_completed';
   });
 
-  const [selectedAssemblyId, setSelectedAssemblyId] = useState(() => defaultAssemblyId || activeAssembly?.id || '');
+  const [selectedAssemblyId, setSelectedAssemblyId] = useState(
+    () => defaultAssemblyId || activeAssembly?.id || assemblies[0]?.id || ''
+  );
   const [hours, setHours] = useState(1);
   const [minutes, setMinutes] = useState(30);
   const [seconds, setSeconds] = useState(0);
-  const [sessionDate, setSessionDate] = useState(() => new Date().toISOString().slice(0, 16));
+  const [sessionDate, setSessionDate] = useState(() => toLocalDateTimeInput());
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (!isOpen) return;
     if (defaultAssemblyId) {
       setTargetType('specific_assembly');
       setSelectedAssemblyId(defaultAssemblyId);
@@ -39,10 +40,14 @@ export default function ManualTimeModal({
       setSelectedAssemblyId(activeAssembly.id);
     } else {
       setTargetType('new_completed');
-      setSelectedAssemblyId('');
+      setSelectedAssemblyId(assemblies[0]?.id || '');
     }
+    setSessionDate(toLocalDateTimeInput());
+    setNotes('');
     setError('');
   }, [defaultAssemblyId, puzzle, isOpen]);
+
+  if (!isOpen || !puzzle) return null;
 
   const totalSeconds =
     (parseInt(hours, 10) || 0) * 3600 +

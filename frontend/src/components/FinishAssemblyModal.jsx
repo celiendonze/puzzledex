@@ -1,18 +1,27 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Trophy, CheckCircle2 } from 'lucide-react';
 import { useTimer, formatFriendlyDuration } from '../context/TimerContext';
 import confetti from 'canvas-confetti';
 
 export default function FinishAssemblyModal({ isOpen, onClose, assembly, puzzle, onFinished }) {
-  if (!isOpen || !assembly) return null;
-
   const { getPuzzleTimer, finishPuzzleAssembly } = useTimer();
-  const timerInfo = getPuzzleTimer(puzzle?.id, assembly?.total_duration_seconds || 0);
-  const totalSeconds = timerInfo.seconds > 0 ? timerInfo.seconds : (assembly?.total_duration_seconds || 0);
-
-  const [notes, setNotes] = useState(assembly.notes || '');
+  const [notes, setNotes] = useState(assembly?.notes || '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isOpen && assembly) {
+      setNotes(assembly.notes || '');
+      setError('');
+    }
+  }, [isOpen, assembly]);
+
+  if (!isOpen || !assembly || !puzzle) return null;
+
+  const savedSeconds = assembly.total_duration_seconds || 0;
+  const timerInfo = getPuzzleTimer(puzzle.id, savedSeconds);
+  const totalSeconds = timerInfo.seconds;
+  const expectedSessionsCount = (assembly.sessions_count || 0) + (timerInfo.unsavedSeconds > 0 ? 1 : 0);
 
   const handleFinish = async (e) => {
     e.preventDefault();
@@ -23,8 +32,7 @@ export default function FinishAssemblyModal({ isOpen, onClose, assembly, puzzle,
       await finishPuzzleAssembly(
         puzzle.id,
         assembly.id,
-        notes.trim() || '',
-        assembly.total_duration_seconds || 0
+        notes.trim() || ''
       );
 
       // Lancement des confettis de célébration
@@ -47,7 +55,7 @@ export default function FinishAssemblyModal({ isOpen, onClose, assembly, puzzle,
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
       <div className="bg-atelier-surface border border-atelier-border rounded-2xl w-full max-w-lg p-6 shadow-2xl relative">
         <button
           onClick={onClose}
@@ -83,7 +91,7 @@ export default function FinishAssemblyModal({ isOpen, onClose, assembly, puzzle,
               Nombre de sessions
             </div>
             <div className="text-2xl font-bold text-atelier-text mt-1">
-              {assembly.sessions_count || 0}
+              {expectedSessionsCount}
             </div>
           </div>
         </div>
@@ -120,7 +128,7 @@ export default function FinishAssemblyModal({ isOpen, onClose, assembly, puzzle,
             <button
               type="submit"
               disabled={submitting}
-              className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-atelier-sauge hover:bg-emerald-700 text-white text-sm font-bold shadow-xs cursor-pointer disabled:opacity-50 transition-colors"
+              className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-atelier-sauge hover:bg-emerald-700 text-white text-sm font-bold shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>{submitting ? 'Enregistrement...' : 'Terminer'}</span>

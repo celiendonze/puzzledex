@@ -1,6 +1,9 @@
 from datetime import datetime
-from typing import Optional, List
+from typing import Optional, List, Literal
 from pydantic import BaseModel, Field
+
+PuzzleStatus = Literal["wishlist", "in_stash", "in_progress", "completed", "archived", "borrowed"]
+AssemblyStatus = Literal["in_progress", "completed", "abandoned"]
 
 # --- TAGS ---
 class TagBase(BaseModel):
@@ -65,8 +68,11 @@ class AssemblyCreate(AssemblyBase):
     pass
 
 class AssemblyUpdate(BaseModel):
-    status: Optional[str] = None  # in_progress, completed, abandoned
+    status: Optional[AssemblyStatus] = None  # in_progress, completed, abandoned
     completed_at: Optional[datetime] = None
+    notes: Optional[str] = None
+
+class AssemblyFinishRequest(BaseModel):
     notes: Optional[str] = None
 
 class AssemblyRead(AssemblyBase):
@@ -78,6 +84,10 @@ class AssemblyRead(AssemblyBase):
     completed_at: Optional[datetime] = None
     total_duration_seconds: int = 0
     sessions_count: int = 0
+    timer_accumulated_seconds: int = 0
+    timer_started_at: Optional[datetime] = None
+    timer_is_running: bool = False
+    timer_live_unsaved_seconds: int = 0
     created_at: datetime
     updated_at: datetime
 
@@ -99,26 +109,26 @@ class PuzzleBase(BaseModel):
     title: str
     brand: Optional[str] = None
     piece_count: int = Field(gt=0)
-    status: str = "in_stash"  # wishlist, in_stash, in_progress, completed, archived, borrowed
+    status: PuzzleStatus = "in_stash"
     dimensions: Optional[str] = None
     difficulty: Optional[int] = Field(default=None, ge=1, le=5)
     rating: Optional[int] = Field(default=None, ge=1, le=5)
-    missing_pieces: int = 0
+    missing_pieces: int = Field(default=0, ge=0)
     notes: Optional[str] = None
 
 class PuzzleCreate(PuzzleBase):
     tags: Optional[List[str]] = []  # Liste de noms de tags
-    initial_duration_seconds: Optional[int] = None
+    initial_duration_seconds: Optional[int] = Field(default=None, ge=0)
 
 class PuzzleUpdate(BaseModel):
     title: Optional[str] = None
     brand: Optional[str] = None
     piece_count: Optional[int] = Field(default=None, gt=0)
-    status: Optional[str] = None
+    status: Optional[PuzzleStatus] = None
     dimensions: Optional[str] = None
     difficulty: Optional[int] = Field(default=None, ge=1, le=5)
     rating: Optional[int] = Field(default=None, ge=1, le=5)
-    missing_pieces: Optional[int] = None
+    missing_pieces: Optional[int] = Field(default=None, ge=0)
     notes: Optional[str] = None
     tags: Optional[List[str]] = None
 
@@ -142,6 +152,9 @@ class PuzzleListItemRead(BaseModel):
     last_completed_at: Optional[datetime] = None
     active_assembly_id: Optional[str] = None
     active_assembly_duration_seconds: int = 0
+    active_timer_is_running: bool = False
+    active_timer_live_unsaved_seconds: int = 0
+    active_timer_started_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
 

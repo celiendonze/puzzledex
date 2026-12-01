@@ -6,11 +6,15 @@ import { Trophy, CheckCircle2, Clock, Zap, Layers, Award, Package, Gauge } from 
 export default function StatsPage() {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     getStats()
       .then(data => setStats(data))
-      .catch(err => console.error(err))
+      .catch(err => {
+        console.error(err);
+        setError(err.message || 'Impossible de charger les statistiques.');
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -22,7 +26,13 @@ export default function StatsPage() {
     );
   }
 
-  if (!stats) return null;
+  if (error || !stats) {
+    return (
+      <div className="py-16 text-center text-red-600 dark:text-red-400">
+        {error || 'Statistiques indisponibles.'}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">

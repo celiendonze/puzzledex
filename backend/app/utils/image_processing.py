@@ -23,8 +23,8 @@ def process_and_save_image(image_bytes: bytes, image_id: str) -> dict:
     except Exception:
         pass
 
-    # Conversion en RGB si RGBA/palette
-    if img.mode in ("RGBA", "P"):
+    # Conversion en RGB pour garantir la compatibilité WebP (RGBA, P, LA, CMYK, etc.)
+    if img.mode != "RGB":
         img = img.convert("RGB")
 
     # 1. Sauvegarde de l'original redimensionné

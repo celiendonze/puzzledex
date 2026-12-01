@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTimer, formatDigitalTime } from '../context/TimerContext';
 import { Play, Pause, RotateCcw, CheckCircle2 } from 'lucide-react';
 
 export default function TimerWidget({ puzzle, activeAssembly, onFinishClick, onFinishAssemblyClick }) {
   const handleFinish = onFinishClick || onFinishAssemblyClick;
+  const [busy, setBusy] = useState(false);
   const {
     getPuzzleTimer,
     startPuzzleTimer,
@@ -13,29 +14,46 @@ export default function TimerWidget({ puzzle, activeAssembly, onFinishClick, onF
     setWakeLockEnabled,
   } = useTimer();
 
-  // Récupère l'état du timer pour CE puzzle en mémoire (ou les secondes cumulées de l'assembly comme point de départ)
-  const timerInfo = getPuzzleTimer(puzzle.id, activeAssembly?.total_duration_seconds || 0);
-  const { seconds, isRunning } = timerInfo;
+  // Temps total = sessions déjà enregistrées en DB + temps en cours/pause persisté en DB
+  const savedSeconds = activeAssembly?.total_duration_seconds || 0;
+  const timerInfo = getPuzzleTimer(puzzle.id, savedSeconds);
+  const { seconds, unsavedSeconds, isRunning } = timerInfo;
 
-  const handleStartOrPause = () => {
-    if (isRunning) {
-      pausePuzzleTimer(puzzle.id);
-    } else {
-      startPuzzleTimer(puzzle.id, activeAssembly.id, seconds);
+  const handleStartOrPause = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (isRunning) {
+        await pausePuzzleTimer(puzzle.id, activeAssembly.id);
+      } else {
+        await startPuzzleTimer(puzzle.id, activeAssembly.id);
+      }
+    } catch (err) {
+      alert(err.message || 'Erreur lors de la synchronisation du chronomètre');
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleReset = () => {
-    if (window.confirm("Voulez-vous réinitialiser le chronomètre de ce puzzle à 00:00:00 ?")) {
-      resetPuzzleTimer(puzzle.id);
+  const handleReset = async () => {
+    if (busy || unsavedSeconds === 0) return;
+    if (window.confirm("Voulez-vous remettre à zéro le temps en cours non enregistré de ce chronomètre ?")) {
+      setBusy(true);
+      try {
+        await resetPuzzleTimer(puzzle.id, activeAssembly.id);
+      } catch (err) {
+        alert(err.message || 'Erreur lors de la réinitialisation du chronomètre');
+      } finally {
+        setBusy(false);
+      }
     }
   };
 
   return (
-    <div className="bg-atelier-subtle border-2 border-atelier-border rounded-2xl p-5 sm:p-7 text-center shadow-xs">
+    <div className="bg-atelier-subtle border-2 border-atelier-border rounded-2xl p-5 sm:p-7 text-center shadow-sm">
       
       {/* Badge de la réalisation en cours */}
-      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-atelier-amberLight text-atelier-amber border border-atelier-amber/40 mb-2 sm:mb-3 shadow-2xs">
+      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-atelier-amberLight text-atelier-amber border border-atelier-amber/40 mb-2 sm:mb-3 shadow-sm">
         <span>⚙️</span>
         <span>Réalisation #{activeAssembly.run_number} en cours</span>
       </div>
@@ -48,10 +66,11 @@ export default function TimerWidget({ puzzle, activeAssembly, onFinishClick, onF
       {/* Boutons d'action alignés pour mobile & desktop */}
       <div className="mt-5 sm:mt-6 max-w-md mx-auto flex flex-col gap-3">
         
-        {/* Ligne 1 sur mobile / Colonne 1 sur grand écran : Démarrer / Pause */}
+        {/* Ligne 1 : Démarrer / Pause */}
         <button
           onClick={handleStartOrPause}
-          className={`w-full flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl text-base font-bold shadow-xs transition-all transform active:scale-98 cursor-pointer ${
+          disabled={busy}
+          className={`w-full flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl text-base font-bold shadow-sm transition-all transform active:scale-[0.98] disabled:opacity-60 cursor-pointer ${
             isRunning
               ? 'bg-amber-500 hover:bg-amber-600 text-stone-900'
               : 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -70,14 +89,14 @@ export default function TimerWidget({ puzzle, activeAssembly, onFinishClick, onF
           )}
         </button>
 
-        {/* Ligne 2 : Réinitialiser et Terminer côte à côte sur mobile */}
+        {/* Ligne 2 : Réinitialiser et Terminer côte à côte */}
         <div className="grid grid-cols-2 gap-3 w-full">
           {/* Bouton Réinitialiser */}
           <button
             onClick={handleReset}
-            disabled={seconds === 0}
-            className="flex items-center justify-center gap-1.5 py-3 px-4 rounded-xl text-xs sm:text-sm font-semibold bg-atelier-surface border border-atelier-border text-atelier-muted hover:text-atelier-text hover:bg-atelier-border/40 transition-colors shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            title="Remettre le chronomètre à zéro"
+            disabled={busy || unsavedSeconds === 0}
+            className="flex items-center justify-center gap-1.5 py-3 px-4 rounded-xl text-xs sm:text-sm font-semibold bg-atelier-surface border border-atelier-border text-atelier-muted hover:text-atelier-text hover:bg-atelier-border/40 transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            title="Remettre à zéro le temps en cours non encore enregistré"
           >
             <RotateCcw className="w-4 h-4" />
             <span>Réinitialiser</span>
@@ -86,7 +105,8 @@ export default function TimerWidget({ puzzle, activeAssembly, onFinishClick, onF
           {/* Bouton Terminer */}
           <button
             onClick={handleFinish}
-            className="flex items-center justify-center gap-1.5 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold bg-atelier-sauge hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
+            disabled={busy}
+            className="flex items-center justify-center gap-1.5 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold bg-atelier-sauge hover:bg-emerald-700 text-white shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
             title="Valider la fin de l'assemblage et enregistrer le chrono actuel"
           >
             <CheckCircle2 className="w-4 h-4" />

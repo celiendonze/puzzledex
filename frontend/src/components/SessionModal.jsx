@@ -1,21 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { X, Clock } from 'lucide-react';
-import { createSession, updateSession } from '../api';
+import { createSession, updateSession, toLocalDateTimeInput } from '../api';
 
 export default function SessionModal({ isOpen, onClose, assemblyId, sessionToEdit, onSaved }) {
-  if (!isOpen) return null;
-
   const isEditing = Boolean(sessionToEdit);
 
   const [hours, setHours] = useState(0);
   const [minutes, setMinutes] = useState(30);
   const [seconds, setSeconds] = useState(0);
-  const [sessionDate, setSessionDate] = useState(() => new Date().toISOString().slice(0, 16));
+  const [sessionDate, setSessionDate] = useState(() => toLocalDateTimeInput());
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (!isOpen) return;
     if (sessionToEdit) {
       const dur = sessionToEdit.duration_seconds || 0;
       setHours(Math.floor(dur / 3600));
@@ -23,19 +22,21 @@ export default function SessionModal({ isOpen, onClose, assemblyId, sessionToEdi
       setSeconds(dur % 60);
       setSessionDate(
         sessionToEdit.started_at
-          ? new Date(sessionToEdit.started_at).toISOString().slice(0, 16)
-          : new Date().toISOString().slice(0, 16)
+          ? toLocalDateTimeInput(sessionToEdit.started_at)
+          : toLocalDateTimeInput()
       );
       setNotes(sessionToEdit.notes || '');
     } else {
       setHours(0);
       setMinutes(30);
       setSeconds(0);
-      setSessionDate(new Date().toISOString().slice(0, 16));
+      setSessionDate(toLocalDateTimeInput());
       setNotes('');
     }
     setError('');
   }, [sessionToEdit, isOpen]);
+
+  if (!isOpen) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();

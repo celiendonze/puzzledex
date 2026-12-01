@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { TimerProvider, useTimer } from './context/TimerContext';
 import Header from './components/Header';
@@ -8,7 +8,7 @@ import PuzzleDetailPage from './pages/PuzzleDetailPage';
 import StatsPage from './pages/StatsPage';
 import BackupPage from './pages/BackupPage';
 import PuzzleModal from './components/PuzzleModal';
-import { getPuzzles, getPuzzle, createPuzzle, updatePuzzle, getBrands } from './api';
+import { getPuzzles, getPuzzle, createPuzzle, updatePuzzle, uploadImage, getBrands } from './api';
 
 function AppContent() {
   const [currentView, setCurrentView] = useState('catalog'); // 'catalog' | 'detail' | 'stats' | 'backup'
@@ -20,44 +20,76 @@ function AppContent() {
   const [selectedPuzzleId, setSelectedPuzzleId] = useState(null);
   const [selectedPuzzleDetail, setSelectedPuzzleDetail] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const detailRequestIdRef = useRef(0);
 
   // Modale d'ajout / édition de puzzle
   const [modalOpen, setModalOpen] = useState(false);
   const [puzzleToEdit, setPuzzleToEdit] = useState(null);
 
-  const { startPuzzleTimer } = useTimer();
+  const {
+    startPuzzleTimer,
+    syncTimersFromPuzzles,
+    syncTimerFromPuzzleDetail,
+    clearPuzzleTimer,
+  } = useTimer();
 
-  // Chargement des puzzles
-  const fetchPuzzles = async () => {
+  // Chargement des puzzles (avec synchronisation des chronomètres depuis la DB)
+  const fetchPuzzles = useCallback(async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const data = await getPuzzles();
       setPuzzles(data);
+      syncTimersFromPuzzles(data);
       const b = await getBrands();
       setBrands(b);
     } catch (err) {
       console.error("Erreur lors du chargement des puzzles :", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, [syncTimersFromPuzzles]);
 
   useEffect(() => {
     fetchPuzzles();
-  }, []);
+  }, [fetchPuzzles]);
 
-  // Chargement du détail lorsqu'un puzzle est sélectionné
-  const fetchPuzzleDetail = async (id) => {
+  // Chargement du détail lorsqu'un puzzle est sélectionné (protégé contre les conditions de course)
+  const fetchPuzzleDetail = useCallback(async (id, { silent = false } = {}) => {
+    if (!id) return;
+    const reqId = ++detailRequestIdRef.current;
     try {
-      setLoadingDetail(true);
+      if (!silent) setLoadingDetail(true);
       const detail = await getPuzzle(id);
-      setSelectedPuzzleDetail(detail);
+      if (reqId === detailRequestIdRef.current) {
+        setSelectedPuzzleDetail(detail);
+        syncTimerFromPuzzleDetail(detail);
+      }
     } catch (err) {
       console.error("Erreur détail puzzle :", err);
     } finally {
-      setLoadingDetail(false);
+      if (!silent && reqId === detailRequestIdRef.current) {
+        setLoadingDetail(false);
+      }
     }
-  };
+  }, [syncTimerFromPuzzleDetail]);
+
+  // Resynchroniser les chronomètres multi-appareils au retour sur l'onglet ou la fenêtre
+  useEffect(() => {
+    const syncOnResume = () => {
+      if (document.visibilityState === 'visible') {
+        fetchPuzzles({ silent: true });
+        if (selectedPuzzleId) {
+          fetchPuzzleDetail(selectedPuzzleId, { silent: true });
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', syncOnResume);
+    window.addEventListener('focus', syncOnResume);
+    return () => {
+      document.removeEventListener('visibilitychange', syncOnResume);
+      window.removeEventListener('focus', syncOnResume);
+    };
+  }, [fetchPuzzles, fetchPuzzleDetail, selectedPuzzleId]);
 
   const handleSelectPuzzle = (id) => {
     setSelectedPuzzleId(id);
@@ -66,26 +98,33 @@ function AppContent() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Action rapide depuis la carte : démarrer / reprendre le timer et aller sur la fiche
-  const handleQuickTimer = (puzzle) => {
+  // Action rapide depuis la carte : démarrer / reprendre le timer (en DB) et aller sur la fiche
+  const handleQuickTimer = async (puzzle) => {
     if (puzzle.active_assembly_id) {
-      startPuzzleTimer(puzzle.id, puzzle.active_assembly_id);
+      try {
+        await startPuzzleTimer(puzzle.id, puzzle.active_assembly_id);
+      } catch (err) {
+        console.error("Erreur démarrage chrono :", err);
+      }
     }
     handleSelectPuzzle(puzzle.id);
   };
 
-  // Enregistrement puzzle (création ou mise à jour)
-  const handleSavePuzzle = async (payload, idToUpdate = null) => {
+  // Enregistrement puzzle (création ou mise à jour + photo initiale avant rafraîchissement)
+  const handleSavePuzzle = async (payload, idToUpdate = null, initialImageFile = null) => {
     let result;
     if (idToUpdate) {
       result = await updatePuzzle(idToUpdate, payload);
       if (selectedPuzzleId === idToUpdate) {
-        fetchPuzzleDetail(idToUpdate);
+        await fetchPuzzleDetail(idToUpdate);
       }
     } else {
       result = await createPuzzle(payload);
+      if (initialImageFile && result && result.id) {
+        await uploadImage(result.id, initialImageFile, true);
+      }
     }
-    fetchPuzzles();
+    await fetchPuzzles({ silent: true });
     return result;
   };
 
@@ -135,19 +174,23 @@ function AppContent() {
               puzzle={selectedPuzzleDetail}
               onBack={() => {
                 setCurrentView('catalog');
-                fetchPuzzles();
+                setSelectedPuzzleId(null);
+                fetchPuzzles({ silent: true });
               }}
               onRefresh={() => {
-                fetchPuzzleDetail(selectedPuzzleId);
-                fetchPuzzles();
+                fetchPuzzleDetail(selectedPuzzleId, { silent: true });
+                fetchPuzzles({ silent: true });
               }}
               onEditPuzzle={(p) => {
                 setPuzzleToEdit(p);
                 setModalOpen(true);
               }}
-              onPuzzleDeleted={() => {
+              onPuzzleDeleted={(deletedId) => {
+                if (deletedId) clearPuzzleTimer(deletedId);
+                setSelectedPuzzleId(null);
+                setSelectedPuzzleDetail(null);
                 setCurrentView('catalog');
-                fetchPuzzles();
+                fetchPuzzles({ silent: true });
               }}
             />
           ) : (

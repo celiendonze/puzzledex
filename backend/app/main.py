@@ -1,6 +1,6 @@
 from pathlib import Path
 import mimetypes
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -8,12 +8,13 @@ from fastapi.responses import FileResponse
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 from app.config import ensure_directories, BASE_DIR
-from app.database import engine, Base
+from app.database import engine, Base, run_migrations
 from app.routers import puzzles, assemblies, sessions, images, stats, backup
 
-# Créer les dossiers et les tables au démarrage
+# Créer les dossiers, les tables et migrer les colonnes manquantes au démarrage
 ensure_directories()
 Base.metadata.create_all(bind=engine)
+run_migrations()
 
 app = FastAPI(
     title="PuzzleDex API",
@@ -25,7 +26,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -59,10 +60,11 @@ if FRONTEND_DIST:
 
     @app.get("/{full_path:path}")
     async def serve_spa(request: Request, full_path: str):
-        if full_path.startswith("api"):
-            return None
-        file_path = FRONTEND_DIST / full_path
-        if file_path.is_file():
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Route API introuvable")
+        dist_resolved = FRONTEND_DIST.resolve()
+        file_path = (FRONTEND_DIST / full_path).resolve()
+        if file_path.is_relative_to(dist_resolved) and file_path.is_file():
             return FileResponse(file_path)
         return FileResponse(FRONTEND_DIST / "index.html")
 

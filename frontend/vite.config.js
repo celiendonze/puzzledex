@@ -52,7 +52,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp}'],
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/uploads/'),
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/images/'),
             handler: 'CacheFirst',
             options: {
               cacheName: 'puzzledex-images',

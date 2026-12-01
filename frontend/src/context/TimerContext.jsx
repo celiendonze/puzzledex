@@ -1,33 +1,25 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { createSession, updateAssembly } from '../api';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import {
+  startAssemblyTimer,
+  pauseAssemblyTimer,
+  resetAssemblyTimer,
+  finishAssemblyTimer,
+} from '../api';
 
 const TimerContext = createContext();
 
-const STORAGE_KEY = 'puzzledex_puzzle_timers';
-
 export function TimerProvider({ children }) {
-  // Map des timers par puzzleId : { [puzzleId]: { assemblyId, accumulatedSeconds, lastResumeTime, isRunning } }
-  const [timers, setTimers] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch (_) {}
-    return {};
-  });
-
+  // État synchronisé avec la base de données par puzzleId :
+  // { [puzzleId]: { assemblyId, baseUnsavedSeconds, syncedAt, isRunning } }
+  const [timers, setTimers] = useState({});
   const [wakeLockEnabled, setWakeLockEnabled] = useState(true);
   const [tick, setTick] = useState(0);
   const wakeLockRef = useRef(null);
 
-  // Synchronisation avec localStorage
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(timers));
-  }, [timers]);
-
   // Vérifier si au moins un puzzle a son chronomètre actif
   const hasRunningTimer = Object.values(timers).some(t => t.isRunning);
 
-  // Horloge de rafraîchissement (chaque seconde quand au moins un chrono tourne)
+  // Horloge de rafraîchissement (chaque demi-seconde quand au moins un chrono tourne)
   useEffect(() => {
     if (!hasRunningTimer) return;
     const interval = setInterval(() => {
@@ -48,11 +40,9 @@ export function TimerProvider({ children }) {
 
     if (hasRunningTimer && wakeLockEnabled) {
       requestWakeLock();
-    } else {
-      if (wakeLockRef.current) {
-        wakeLockRef.current.release().catch(() => {});
-        wakeLockRef.current = null;
-      }
+    } else if (wakeLockRef.current) {
+      wakeLockRef.current.release().catch(() => {});
+      wakeLockRef.current = null;
     }
 
     const handleVisibility = () => {
@@ -71,128 +61,121 @@ export function TimerProvider({ children }) {
     };
   }, [hasRunningTimer, wakeLockEnabled]);
 
-  // Récupérer le temps et l'état courant pour un puzzle donné
-  const getPuzzleTimer = (puzzleId, fallbackInitialSeconds = 0) => {
+  // Synchroniser les chronomètres depuis la liste des puzzles renvoyée par l'API
+  const syncTimersFromPuzzles = useCallback((puzzlesList) => {
+    if (!Array.isArray(puzzlesList)) return;
+    const now = Date.now();
+    const next = {};
+    for (const p of puzzlesList) {
+      if (p.active_assembly_id) {
+        next[p.id] = {
+          assemblyId: p.active_assembly_id,
+          baseUnsavedSeconds: p.active_timer_live_unsaved_seconds || 0,
+          syncedAt: now,
+          isRunning: Boolean(p.active_timer_is_running),
+        };
+      }
+    }
+    setTimers(next);
+  }, []);
+
+  // Synchroniser le chronomètre d'un puzzle précis depuis son détail ou un retour d'endpoint timer
+  const syncTimerFromAssembly = useCallback((puzzleId, assembly) => {
+    const now = Date.now();
+    setTimers(prev => {
+      const copy = { ...prev };
+      if (!assembly || assembly.status !== 'in_progress') {
+        delete copy[puzzleId];
+        return copy;
+      }
+      copy[puzzleId] = {
+        assemblyId: assembly.id,
+        baseUnsavedSeconds: assembly.timer_live_unsaved_seconds || 0,
+        syncedAt: now,
+        isRunning: Boolean(assembly.timer_is_running),
+      };
+      return copy;
+    });
+  }, []);
+
+  const syncTimerFromPuzzleDetail = useCallback((puzzleDetail) => {
+    if (!puzzleDetail) return;
+    const active = (puzzleDetail.assemblies || []).find(a => a.status === 'in_progress') || null;
+    syncTimerFromAssembly(puzzleDetail.id, active);
+  }, [syncTimerFromAssembly]);
+
+  const clearPuzzleTimer = useCallback((puzzleId) => {
+    setTimers(prev => {
+      if (!(puzzleId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[puzzleId];
+      return copy;
+    });
+  }, []);
+
+  // Récupérer le temps courant pour un puzzle (savedSeconds = sessions déjà enregistrées en DB)
+  const getPuzzleTimer = (puzzleId, savedSeconds = 0) => {
     const pTimer = timers[puzzleId];
     if (!pTimer) {
       return {
-        seconds: fallbackInitialSeconds,
+        seconds: savedSeconds,
+        unsavedSeconds: 0,
         isRunning: false,
         hasTimerInMemory: false,
       };
     }
 
-    let currentSec = pTimer.accumulatedSeconds || 0;
-    if (pTimer.isRunning && pTimer.lastResumeTime) {
-      const segment = Math.floor((Date.now() - pTimer.lastResumeTime) / 1000);
-      currentSec += segment;
+    let unsaved = pTimer.baseUnsavedSeconds || 0;
+    if (pTimer.isRunning && pTimer.syncedAt) {
+      const delta = Math.max(0, Math.floor((Date.now() - pTimer.syncedAt) / 1000));
+      unsaved += delta;
     }
 
     return {
-      seconds: currentSec,
+      seconds: savedSeconds + unsaved,
+      unsavedSeconds: unsaved,
       isRunning: Boolean(pTimer.isRunning),
       hasTimerInMemory: true,
     };
   };
 
-  // Démarrer ou reprendre le chronomètre pour un puzzle
-  const startPuzzleTimer = (puzzleId, assemblyId, initialSeconds = 0) => {
-    const now = Date.now();
-    setTimers(prev => {
-      const existing = prev[puzzleId];
-      if (existing) {
-        return {
-          ...prev,
-          [puzzleId]: {
-            ...existing,
-            assemblyId,
-            lastResumeTime: now,
-            isRunning: true,
-          },
-        };
-      }
-      return {
-        ...prev,
-        [puzzleId]: {
-          assemblyId,
-          accumulatedSeconds: initialSeconds,
-          lastResumeTime: now,
-          isRunning: true,
-        },
-      };
-    });
-  };
-
-  // Mettre en pause le chronomètre d'un puzzle (conserve le temps en mémoire)
-  const pausePuzzleTimer = (puzzleId) => {
-    const now = Date.now();
-    setTimers(prev => {
-      const existing = prev[puzzleId];
-      if (!existing || !existing.isRunning) return prev;
-
-      const segment = Math.floor((now - (existing.lastResumeTime || now)) / 1000);
-      return {
-        ...prev,
-        [puzzleId]: {
-          ...existing,
-          accumulatedSeconds: (existing.accumulatedSeconds || 0) + segment,
-          lastResumeTime: null,
-          isRunning: false,
-        },
-      };
-    });
-  };
-
-  // Réinitialiser le chronomètre d'un puzzle à zéro
-  const resetPuzzleTimer = (puzzleId) => {
-    setTimers(prev => {
-      const existing = prev[puzzleId];
-      if (!existing) return prev;
-      return {
-        ...prev,
-        [puzzleId]: {
-          ...existing,
-          accumulatedSeconds: 0,
-          lastResumeTime: null,
-          isRunning: false,
-        },
-      };
-    });
-  };
-
-  // Terminer l'assemblage : enregistre le temps en cours dans la base de données et clôture la réalisation
-  const finishPuzzleAssembly = async (puzzleId, assemblyId, notes = '') => {
-    const currentTimer = getPuzzleTimer(puzzleId, 0);
-    const finalSeconds = currentTimer.seconds;
-
-    // Si du temps a été chronométré, on l'enregistre comme session d'assemblage
-    if (finalSeconds > 0) {
-      const now = new Date();
-      const startedAt = new Date(now.getTime() - finalSeconds * 1000).toISOString();
-      const endedAt = now.toISOString();
-
-      await createSession(assemblyId, {
-        started_at: startedAt,
-        ended_at: endedAt,
-        duration_seconds: finalSeconds,
-        notes: notes || null,
-      });
+  // Démarrer ou reprendre le chronomètre (persisté en DB)
+  const startPuzzleTimer = async (puzzleId, assemblyId) => {
+    if (!assemblyId) return null;
+    const existing = timers[puzzleId];
+    if (existing && existing.assemblyId === assemblyId && existing.isRunning) {
+      return null;
     }
 
-    // Clôturer la réalisation comme terminée
-    const updated = await updateAssembly(assemblyId, {
-      status: 'completed',
-      completed_at: new Date().toISOString(),
-      notes: notes || null,
-    });
+    const updated = await startAssemblyTimer(assemblyId);
+    syncTimerFromAssembly(puzzleId, updated);
+    return updated;
+  };
 
-    // Supprimer le timer en mémoire pour ce puzzle
-    setTimers(prev => {
-      const copy = { ...prev };
-      delete copy[puzzleId];
-      return copy;
-    });
+  // Mettre en pause le chronomètre (cumule et sauvegarde le temps en DB)
+  const pausePuzzleTimer = async (puzzleId, assemblyId) => {
+    const targetAssemblyId = assemblyId || timers[puzzleId]?.assemblyId;
+    if (!targetAssemblyId) return null;
 
+    const updated = await pauseAssemblyTimer(targetAssemblyId);
+    syncTimerFromAssembly(puzzleId, updated);
+    return updated;
+  };
+
+  // Réinitialiser le temps chronométré non enregistré à zéro (persisté en DB)
+  const resetPuzzleTimer = async (puzzleId, assemblyId) => {
+    const targetAssemblyId = assemblyId || timers[puzzleId]?.assemblyId;
+    if (!targetAssemblyId) return null;
+
+    const updated = await resetAssemblyTimer(targetAssemblyId);
+    syncTimerFromAssembly(puzzleId, updated);
+    return updated;
+  };
+
+  // Terminer l'assemblage : enregistre le chrono en attente comme session et clôture la réalisation
+  const finishPuzzleAssembly = async (puzzleId, assemblyId, notes = '') => {
+    const updated = await finishAssemblyTimer(assemblyId, notes);
+    clearPuzzleTimer(puzzleId);
     return updated;
   };
 
@@ -203,6 +186,10 @@ export function TimerProvider({ children }) {
         tick,
         wakeLockEnabled,
         setWakeLockEnabled,
+        syncTimersFromPuzzles,
+        syncTimerFromPuzzleDetail,
+        syncTimerFromAssembly,
+        clearPuzzleTimer,
         getPuzzleTimer,
         startPuzzleTimer,
         pausePuzzleTimer,

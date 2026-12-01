@@ -39,13 +39,13 @@ export default function PuzzleCard({ puzzle, onSelect, onQuickTimer }) {
         )}
 
         {/* Badge Nombre de pièces */}
-        <div className="absolute top-2.5 left-2.5 bg-black/75 backdrop-blur-xs text-white text-xs font-semibold px-2.5 py-1 rounded-md shadow-xs">
+        <div className="absolute top-2.5 left-2.5 bg-black/75 backdrop-blur-sm text-white text-xs font-semibold px-2.5 py-1 rounded-md shadow-sm">
           {puzzle.piece_count.toLocaleString('fr-FR')} pièces
         </div>
 
         {/* Badge Statut */}
-        <div className={`absolute top-2.5 right-2.5 text-xs font-semibold px-2.5 py-0.5 rounded-md border shadow-2xs ${statusInfo.bg}`}>
-          {puzzle.times_completed > 1 && puzzle.status === 'in_progress'
+        <div className={`absolute top-2.5 right-2.5 text-xs font-semibold px-2.5 py-0.5 rounded-md border shadow-sm ${statusInfo.bg}`}>
+          {puzzle.times_completed >= 1 && puzzle.status === 'in_progress'
             ? `En cours (Run #${puzzle.times_completed + 1})`
             : statusInfo.label}
         </div>
@@ -98,8 +98,8 @@ export default function PuzzleCard({ puzzle, onSelect, onQuickTimer }) {
             ) : puzzle.status === 'in_progress' ? (
               <span className="text-atelier-amber flex items-center gap-1 font-semibold">
                 <Timer className="w-3.5 h-3.5" />
-                {puzzle.active_assembly_duration_seconds > 0
-                  ? formatFriendlyDuration(puzzle.active_assembly_duration_seconds)
+                {timerInfo.seconds > 0
+                  ? formatFriendlyDuration(timerInfo.seconds)
                   : 'En cours'}
               </span>
             ) : (

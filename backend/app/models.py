@@ -50,6 +50,9 @@ class PuzzleAssembly(Base):
     started_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     completed_at = Column(DateTime, nullable=True)
     notes = Column(Text, nullable=True)
+    # Persistance du chronomètre en base pour synchronisation multi-appareils
+    timer_accumulated_seconds = Column(Integer, nullable=False, default=0)
+    timer_started_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 

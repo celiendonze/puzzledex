@@ -1,5 +1,5 @@
 from typing import List, Optional
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, desc, asc
@@ -8,11 +8,38 @@ from app.database import get_db
 from app.models import Puzzle, PuzzleAssembly, PuzzleSession, PuzzleImage, Tag
 from app.schemas import PuzzleCreate, PuzzleUpdate, PuzzleListItemRead, PuzzleDetailRead
 from app.utils.image_processing import delete_image_files
+from app.routers.assemblies import (
+    compute_live_unsaved_seconds,
+    format_assembly,
+    get_next_run_number,
+    _ensure_naive_utc,
+)
 
 router = APIRouter(prefix="/api/puzzles", tags=["Puzzles"])
 
-def build_puzzle_list_item(p: Puzzle) -> dict:
+
+def resolve_tags(db: Session, tag_names: List[str]) -> List[Tag]:
+    """Résout et déduplique une liste de noms de tags sans provoquer d'IntegrityError."""
+    tags: List[Tag] = []
+    seen: set[str] = set()
+    for raw in tag_names:
+        name_clean = raw.strip()
+        if not name_clean or name_clean in seen:
+            continue
+        seen.add(name_clean)
+        tag = db.query(Tag).filter(Tag.name == name_clean).first()
+        if not tag:
+            tag = Tag(name=name_clean)
+            db.add(tag)
+            db.flush()
+        tags.append(tag)
+    return tags
+
+
+def build_puzzle_list_item(p: Puzzle, now: Optional[datetime] = None) -> dict:
     """Calcule les statistiques dérivées et prépare l'élément de liste."""
+    ref = now or datetime.utcnow()
+
     # Couverture et miniature
     cover_image = None
     if p.cover_image_id:
@@ -27,20 +54,26 @@ def build_puzzle_list_item(p: Puzzle) -> dict:
     completed_runs = [a for a in p.assemblies if a.status == "completed"]
     times_completed = len(completed_runs)
 
-    # Meilleur temps (parmi les réalisations complétées)
+    # Meilleur temps (parmi les réalisations complétées avec une durée > 0)
     best_time = None
     last_completed = None
     for run in completed_runs:
         run_dur = sum(s.duration_seconds for s in run.sessions)
-        if best_time is None or run_dur < best_time:
+        if run_dur > 0 and (best_time is None or run_dur < best_time):
             best_time = run_dur
         if run.completed_at and (last_completed is None or run.completed_at > last_completed):
             last_completed = run.completed_at
 
-    # Réalisation active en cours
+    # Réalisation active en cours + état du chronomètre persisté
     active_run = next((a for a in p.assemblies if a.status == "in_progress"), None)
     active_id = active_run.id if active_run else None
     active_dur = sum(s.duration_seconds for s in active_run.sessions) if active_run else 0
+    active_timer_started = _ensure_naive_utc(active_run.timer_started_at) if active_run else None
+    active_timer_started_aware = (
+        active_timer_started.replace(tzinfo=timezone.utc) if active_timer_started else None
+    )
+    active_timer_is_running = active_timer_started is not None
+    active_timer_live_unsaved = compute_live_unsaved_seconds(active_run, ref) if active_run else 0
 
     return {
         "id": p.id,
@@ -60,9 +93,13 @@ def build_puzzle_list_item(p: Puzzle) -> dict:
         "last_completed_at": last_completed,
         "active_assembly_id": active_id,
         "active_assembly_duration_seconds": active_dur,
+        "active_timer_is_running": active_timer_is_running,
+        "active_timer_live_unsaved_seconds": active_timer_live_unsaved,
+        "active_timer_started_at": active_timer_started_aware,
         "created_at": p.created_at,
         "updated_at": p.updated_at,
     }
+
 
 @router.get("", response_model=List[PuzzleListItemRead])
 def get_puzzles(
@@ -103,8 +140,10 @@ def get_puzzles(
     col = getattr(Puzzle, sort_by)
     query = query.order_by(desc(col) if sort_order == "desc" else asc(col))
 
+    now = datetime.utcnow()
     puzzles = query.all()
-    return [build_puzzle_list_item(p) for p in puzzles]
+    return [build_puzzle_list_item(p, now) for p in puzzles]
+
 
 @router.post("", response_model=PuzzleListItemRead, status_code=status.HTTP_201_CREATED)
 def create_puzzle(payload: PuzzleCreate, db: Session = Depends(get_db)):
@@ -120,16 +159,8 @@ def create_puzzle(payload: PuzzleCreate, db: Session = Depends(get_db)):
         notes=payload.notes,
     )
 
-    # Gestion des tags
     if payload.tags:
-        for tag_name in payload.tags:
-            tag_name_clean = tag_name.strip()
-            if tag_name_clean:
-                tag = db.query(Tag).filter(Tag.name == tag_name_clean).first()
-                if not tag:
-                    tag = Tag(name=tag_name_clean)
-                    db.add(tag)
-                puzzle.tags.append(tag)
+        puzzle.tags = resolve_tags(db, payload.tags)
 
     db.add(puzzle)
     db.flush()
@@ -138,11 +169,12 @@ def create_puzzle(payload: PuzzleCreate, db: Session = Depends(get_db)):
     # Si un temps initial est fourni, enregistrer la réalisation #1 avec ce temps
     if payload.initial_duration_seconds and payload.initial_duration_seconds > 0:
         is_completed = puzzle.status == "completed"
+        started_at = now - timedelta(seconds=payload.initial_duration_seconds)
         assembly = PuzzleAssembly(
             puzzle_id=puzzle.id,
             run_number=1,
             status="completed" if is_completed else "in_progress",
-            started_at=now,
+            started_at=started_at,
             completed_at=now if is_completed else None,
             notes="Assemblage initial",
         )
@@ -151,7 +183,7 @@ def create_puzzle(payload: PuzzleCreate, db: Session = Depends(get_db)):
         session = PuzzleSession(
             puzzle_id=puzzle.id,
             assembly_id=assembly.id,
-            started_at=now,
+            started_at=started_at,
             ended_at=now,
             duration_seconds=payload.initial_duration_seconds,
             notes=None,
@@ -163,7 +195,7 @@ def create_puzzle(payload: PuzzleCreate, db: Session = Depends(get_db)):
             puzzle_id=puzzle.id,
             run_number=1,
             status="in_progress",
-            started_at=now
+            started_at=now,
         )
         db.add(assembly)
 
@@ -171,13 +203,15 @@ def create_puzzle(payload: PuzzleCreate, db: Session = Depends(get_db)):
     db.refresh(puzzle)
     return build_puzzle_list_item(puzzle)
 
+
 @router.get("/{puzzle_id}", response_model=PuzzleDetailRead)
 def get_puzzle_detail(puzzle_id: str, db: Session = Depends(get_db)):
     puzzle = db.query(Puzzle).filter(Puzzle.id == puzzle_id).first()
     if not puzzle:
         raise HTTPException(status_code=404, detail="Puzzle non trouvé")
 
-    base_data = build_puzzle_list_item(puzzle)
+    now = datetime.utcnow()
+    base_data = build_puzzle_list_item(puzzle, now)
     base_data["notes"] = puzzle.notes
 
     # Images avec URLs
@@ -197,27 +231,14 @@ def get_puzzle_detail(puzzle_id: str, db: Session = Depends(get_db)):
         })
     base_data["images"] = images_list
 
-    # Réalisations avec calcul des durées
-    assemblies_list = []
-    for a in sorted(puzzle.assemblies, key=lambda x: x.run_number, reverse=True):
-        total_sec = sum(s.duration_seconds for s in a.sessions)
-        assemblies_list.append({
-            "id": a.id,
-            "puzzle_id": a.puzzle_id,
-            "run_number": a.run_number,
-            "status": a.status,
-            "started_at": a.started_at,
-            "completed_at": a.completed_at,
-            "notes": a.notes,
-            "total_duration_seconds": total_sec,
-            "sessions_count": len(a.sessions),
-            "created_at": a.created_at,
-            "updated_at": a.updated_at,
-            "sessions": sorted(a.sessions, key=lambda s: s.started_at, reverse=True),
-        })
-    base_data["assemblies"] = assemblies_list
+    # Réalisations avec calcul des durées et état du chrono
+    base_data["assemblies"] = [
+        format_assembly(a, now)
+        for a in sorted(puzzle.assemblies, key=lambda x: x.run_number, reverse=True)
+    ]
 
     return base_data
+
 
 @router.put("/{puzzle_id}", response_model=PuzzleListItemRead)
 def update_puzzle(puzzle_id: str, payload: PuzzleUpdate, db: Session = Depends(get_db)):
@@ -230,16 +251,7 @@ def update_puzzle(puzzle_id: str, payload: PuzzleUpdate, db: Session = Depends(g
     # Gestion des tags
     if "tags" in update_dict and update_dict["tags"] is not None:
         tag_names = update_dict.pop("tags")
-        tags = []
-        for name in tag_names:
-            name_clean = name.strip()
-            if name_clean:
-                tag = db.query(Tag).filter(Tag.name == name_clean).first()
-                if not tag:
-                    tag = Tag(name=name_clean)
-                    db.add(tag)
-                tags.append(tag)
-        puzzle.tags = tags
+        puzzle.tags = resolve_tags(db, tag_names)
 
     # Statut
     old_status = puzzle.status
@@ -250,12 +262,11 @@ def update_puzzle(puzzle_id: str, payload: PuzzleUpdate, db: Session = Depends(g
     if puzzle.status == "in_progress" and old_status != "in_progress":
         active_run = next((a for a in puzzle.assemblies if a.status == "in_progress"), None)
         if not active_run:
-            next_run_number = len(puzzle.assemblies) + 1
             new_assembly = PuzzleAssembly(
                 puzzle_id=puzzle.id,
-                run_number=next_run_number,
+                run_number=get_next_run_number(puzzle),
                 status="in_progress",
-                started_at=datetime.utcnow()
+                started_at=datetime.utcnow(),
             )
             db.add(new_assembly)
 
@@ -263,6 +274,7 @@ def update_puzzle(puzzle_id: str, payload: PuzzleUpdate, db: Session = Depends(g
     db.commit()
     db.refresh(puzzle)
     return build_puzzle_list_item(puzzle)
+
 
 @router.delete("/{puzzle_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_puzzle(puzzle_id: str, db: Session = Depends(get_db)):
@@ -277,6 +289,7 @@ def delete_puzzle(puzzle_id: str, db: Session = Depends(get_db)):
     db.delete(puzzle)
     db.commit()
     return None
+
 
 @router.get("/meta/brands", response_model=List[str])
 def get_brands(db: Session = Depends(get_db)):

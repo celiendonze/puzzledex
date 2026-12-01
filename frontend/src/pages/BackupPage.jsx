@@ -19,20 +19,21 @@ import {
 
 export default function BackupPage({ onDataRestored }) {
   const [importing, setImporting] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null);
 
-  const handleFileUpload = async (e) => {
-    const file = e.target.files[0];
+  const processFile = async (file) => {
     if (!file) return;
 
     setImporting(true);
     setStatusMessage(null);
 
     try {
-      if (file.name.endsWith('.json')) {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.json')) {
         await importJson(file);
         setStatusMessage({ type: 'success', text: 'Données JSON importées avec succès !' });
-      } else if (file.name.endsWith('.zip')) {
+      } else if (lower.endsWith('.zip')) {
         await importArchive(file);
         setStatusMessage({ type: 'success', text: 'Archive complète restaurée avec succès !' });
       } else {
@@ -44,8 +45,20 @@ export default function BackupPage({ onDataRestored }) {
       setStatusMessage({ type: 'error', text: err.message || "Erreur lors de l'importation." });
     } finally {
       setImporting(false);
-      e.target.value = '';
     }
+  };
+
+  const handleFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    await processFile(file);
+    e.target.value = '';
+  };
+
+  const handleDrop = async (e) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (importing) return;
+    await processFile(e.dataTransfer.files?.[0]);
   };
 
   return (
@@ -168,7 +181,19 @@ export default function BackupPage({ onDataRestored }) {
           Importez un fichier <code>.json</code> ou une archive <code>.zip</code> précédemment exportée. Les données seront synchronisées et les photos restaurées sans écraser vos réglages.
         </p>
 
-        <label className="flex flex-col items-center justify-center w-full h-36 border-2 border-dashed border-atelier-border rounded-2xl cursor-pointer hover:border-atelier-primary bg-atelier-bg/50 hover:bg-atelier-subtle/50 transition-colors">
+        <label
+          onDragOver={e => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={handleDrop}
+          className={`flex flex-col items-center justify-center w-full h-36 border-2 border-dashed rounded-2xl cursor-pointer transition-colors ${
+            isDragging
+              ? 'border-atelier-primary bg-atelier-primaryLight/20'
+              : 'border-atelier-border hover:border-atelier-primary bg-atelier-bg/50 hover:bg-atelier-subtle/50'
+          }`}
+        >
           <div className="flex flex-col items-center justify-center pt-5 pb-6">
             <Upload className="w-8 h-8 text-atelier-muted mb-2" />
             <p className="mb-1 text-sm font-semibold text-atelier-text">

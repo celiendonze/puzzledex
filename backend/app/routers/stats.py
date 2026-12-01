@@ -17,7 +17,7 @@ def get_tier_name(count: int) -> str:
     elif count == 1000:
         return "1 000 pcs"
     else:
-        return "1 500+ pcs"
+        return "> 1 000 pcs"
 
 @router.get("", response_model=StatsRead)
 def get_global_statistics(db: Session = Depends(get_db)):
@@ -46,13 +46,22 @@ def get_global_statistics(db: Session = Depends(get_db)):
     all_sessions = db.query(PuzzleSession).all()
     total_time_spent_seconds = sum(s.duration_seconds for s in all_sessions)
 
-    # Vitesse globale en pièces par minute et par heure sur les réalisations terminées
-    total_completed_time_seconds = sum(sum(s.duration_seconds for s in a.sessions) for a in completed_assemblies)
+    # Vitesse globale en pièces par minute et par heure (uniquement sur les réalisations chronométrées)
+    timed_completed_pieces = 0
+    total_completed_time_seconds = 0
+    for a in completed_assemblies:
+        if not a.puzzle:
+            continue
+        dur = sum(s.duration_seconds for s in a.sessions)
+        if dur > 0:
+            timed_completed_pieces += a.puzzle.piece_count
+            total_completed_time_seconds += dur
+
     average_pieces_per_minute = 0.0
     average_pieces_per_hour = 0.0
-    if total_completed_time_seconds > 0 and total_pieces_completed > 0:
+    if total_completed_time_seconds > 0 and timed_completed_pieces > 0:
         total_completed_minutes = total_completed_time_seconds / 60.0
-        average_pieces_per_minute = round(total_pieces_completed / total_completed_minutes, 2)
+        average_pieces_per_minute = round(timed_completed_pieces / total_completed_minutes, 2)
         average_pieces_per_hour = round(average_pieces_per_minute * 60.0, 1)
 
     # Puzzle 1000 pièces le plus rapide
@@ -72,7 +81,7 @@ def get_global_statistics(db: Session = Depends(get_db)):
                 }
 
     # Détails d'allure en pièces par minute par catégorie de pièces
-    tier_order = ["< 500 pcs", "500 pcs", "501 - 999 pcs", "1 000 pcs", "1 500+ pcs"]
+    tier_order = ["< 500 pcs", "500 pcs", "501 - 999 pcs", "1 000 pcs", "> 1 000 pcs"]
     pace_tiers = {
         t: {
             "tier": t,
@@ -146,7 +155,7 @@ def get_global_statistics(db: Session = Depends(get_db)):
         "500 pcs": 0,
         "501 - 999 pcs": 0,
         "1 000 pcs": 0,
-        "1 500+ pcs": 0,
+        "> 1 000 pcs": 0,
     }
     for p in puzzles:
         tier_name = get_tier_name(p.piece_count)

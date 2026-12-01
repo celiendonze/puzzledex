@@ -24,7 +24,7 @@ async def upload_puzzle_image(
         raise HTTPException(status_code=404, detail="Puzzle non trouvé")
 
     # Vérification du type MIME
-    if not file.content_type.startswith("image/"):
+    if not (file.content_type or "").startswith("image/"):
         raise HTTPException(status_code=400, detail="Le fichier envoyé doit être une image.")
 
     content = await file.read()
@@ -75,12 +75,11 @@ async def upload_puzzle_image(
 @router.get("/api/images/{file_name}")
 def get_image_file(file_name: str):
     """Sert l'image originale ou la miniature."""
-    if "_thumb.webp" in file_name:
-        file_path = THUMBNAILS_DIR / file_name
-    else:
-        file_path = ORIGINALS_DIR / file_name
+    base_dir = THUMBNAILS_DIR if "_thumb.webp" in file_name else ORIGINALS_DIR
+    base_resolved = base_dir.resolve()
+    file_path = (base_dir / file_name).resolve()
 
-    if not file_path.exists():
+    if not file_path.is_relative_to(base_resolved) or not file_path.is_file():
         raise HTTPException(status_code=404, detail="Fichier image introuvable")
 
     return FileResponse(file_path, media_type="image/webp")
@@ -122,10 +121,19 @@ def delete_image(image_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Image non trouvée")
 
     puzzle = img.puzzle
-    if puzzle and puzzle.cover_image_id == image_id:
-        puzzle.cover_image_id = None
+    was_cover = img.is_cover or (puzzle and puzzle.cover_image_id == image_id)
 
     delete_image_files(img.file_name)
     db.delete(img)
+    db.flush()
+
+    if puzzle and was_cover:
+        remaining = [i for i in puzzle.images if i.id != image_id]
+        if remaining:
+            remaining[0].is_cover = True
+            puzzle.cover_image_id = remaining[0].id
+        else:
+            puzzle.cover_image_id = None
+
     db.commit()
     return None

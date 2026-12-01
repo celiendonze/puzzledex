@@ -3,44 +3,44 @@
 @tailwind utilities;
 
 :root {
-  /* Mode Clair : L'Atelier de Jour */
-  --bg-main: #F7F4EE;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #EFE9DE;
-  --text-main: #2C2621;
-  --text-muted: #72685E;
-  --primary: #BC5A36;
-  --primary-hover: #A04A2A;
-  --primary-light: #F7EAE3;
-  --accent-green: #3F6C51;
-  --accent-green-light: #E7EFEA;
-  --accent-amber: #C97D29;
-  --accent-amber-light: #FBF1E2;
-  --border: #DFD7CA;
-  --border-dark: #C9BFAF;
+  /* Mode Clair : L'Atelier de Jour (triplets RGB pour compatibilité opacité Tailwind v3) */
+  --bg-main: 247 244 238;
+  --bg-surface: 255 255 255;
+  --bg-subtle: 239 233 222;
+  --text-main: 44 38 33;
+  --text-muted: 114 104 94;
+  --primary: 188 90 54;
+  --primary-hover: 160 74 42;
+  --primary-light: 247 234 227;
+  --accent-green: 63 108 81;
+  --accent-green-light: 231 239 234;
+  --accent-amber: 201 125 41;
+  --accent-amber-light: 251 241 226;
+  --border: 223 215 202;
+  --border-dark: 201 191 175;
   --shadow: 0 4px 16px rgba(44, 38, 33, 0.06);
 }
 
 .dark {
   /* Mode Sombre : L'Atelier du Soir */
-  --bg-main: #181512;
-  --bg-surface: #231D19;
-  --bg-subtle: #2E2621;
-  --text-main: #F4EFEB;
-  --text-muted: #A89D91;
-  --primary: #E06D44;
-  --primary-hover: #F27F56;
-  --primary-light: #3D2318;
-  --accent-green: #5CA077;
-  --accent-green-light: #1D2E23;
-  --accent-amber: #E29840;
-  --accent-amber-light: #382715;
-  --border: #3A312A;
-  --border-dark: #52453B;
+  --bg-main: 24 21 18;
+  --bg-surface: 35 29 25;
+  --bg-subtle: 46 38 33;
+  --text-main: 244 239 235;
+  --text-muted: 168 157 145;
+  --primary: 224 109 68;
+  --primary-hover: 242 127 86;
+  --primary-light: 61 35 24;
+  --accent-green: 92 160 119;
+  --accent-green-light: 29 46 35;
+  --accent-amber: 226 152 64;
+  --accent-amber-light: 56 39 21;
+  --border: 58 49 42;
+  --border-dark: 82 69 59;
   --shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
 }
 
 body {
-  background-color: var(--bg-main);
-  color: var(--text-main);
+  background-color: rgb(var(--bg-main));
+  color: rgb(var(--text-main));
 }

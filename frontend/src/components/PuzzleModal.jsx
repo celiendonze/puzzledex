@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { X, Upload, Star, Puzzle as PuzzleIcon } from 'lucide-react';
-import { uploadImage } from '../api';
 
 export default function PuzzleModal({ isOpen, onClose, onSave, puzzleToEdit, availableBrands = [] }) {
   const isEditing = Boolean(puzzleToEdit);
@@ -64,14 +63,30 @@ export default function PuzzleModal({ isOpen, onClose, onSave, puzzleToEdit, ava
     setError('');
   }, [puzzleToEdit, isOpen]);
 
+  // Libérer les URLs d'aperçu créées via URL.createObjectURL
+  useEffect(() => {
+    return () => {
+      if (imagePreview && imagePreview.startsWith('blob:')) {
+        URL.revokeObjectURL(imagePreview);
+      }
+    };
+  }, [imagePreview]);
+
   if (!isOpen) return null;
 
+  const selectImageFile = (file) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    setInitialImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
+  };
+
   const handleImageSelect = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      setInitialImageFile(file);
-      setImagePreview(URL.createObjectURL(file));
-    }
+    selectImageFile(e.target.files?.[0]);
+  };
+
+  const handleImageDrop = (e) => {
+    e.preventDefault();
+    selectImageFile(e.dataTransfer.files?.[0]);
   };
 
   const handleSubmit = async (e) => {
@@ -109,15 +124,7 @@ export default function PuzzleModal({ isOpen, onClose, onSave, puzzleToEdit, ava
         initial_duration_seconds: !isEditing && (formData.status === 'completed' || formData.status === 'in_progress') && initialSec > 0 ? initialSec : undefined,
       };
 
-      const savedPuzzle = await onSave(payload, puzzleToEdit ? puzzleToEdit.id : null);
-
-      // Si création avec une image sélectionnée
-      if (!puzzleToEdit && initialImageFile && savedPuzzle && savedPuzzle.id) {
-        try {
-          await uploadImage(savedPuzzle.id, initialImageFile, true);
-        } catch (_) {}
-      }
-
+      await onSave(payload, puzzleToEdit ? puzzleToEdit.id : null, !puzzleToEdit ? initialImageFile : null);
       onClose();
     } catch (err) {
       setError(err.message || "Une erreur est survenue lors de l'enregistrement.");
@@ -407,7 +414,11 @@ export default function PuzzleModal({ isOpen, onClose, onSave, puzzleToEdit, ava
                     </button>
                   </div>
                 ) : (
-                  <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-atelier-border rounded-xl cursor-pointer hover:border-atelier-primary/60 bg-atelier-bg/50 hover:bg-atelier-subtle/50 transition-colors">
+                  <label
+                    onDragOver={e => e.preventDefault()}
+                    onDrop={handleImageDrop}
+                    className="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-atelier-border rounded-xl cursor-pointer hover:border-atelier-primary/60 bg-atelier-bg/50 hover:bg-atelier-subtle/50 transition-colors"
+                  >
                     <Upload className="w-6 h-6 text-atelier-muted mb-1" />
                     <span className="text-xs text-atelier-muted">Glisser une photo ou cliquer pour choisir</span>
                     <input type="file" accept="image/*" onChange={handleImageSelect} className="hidden" />

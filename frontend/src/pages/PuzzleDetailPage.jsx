@@ -39,7 +39,6 @@ export default function PuzzleDetailPage({
   onEditPuzzle,
   onPuzzleDeleted
 }) {
-  const [activeTabAssemblyId, setActiveTabAssemblyId] = useState(null);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [sessionToEdit, setSessionToEdit] = useState(null);
   const [targetAssemblyIdForSession, setTargetAssemblyIdForSession] = useState(null);
@@ -48,7 +47,7 @@ export default function PuzzleDetailPage({
   const [manualTimeTargetAssemblyId, setManualTimeTargetAssemblyId] = useState(null);
   const [uploadingImage, setUploadingImage] = useState(false);
 
-  const { startPuzzleTimer } = useTimer();
+  const { startPuzzleTimer, clearPuzzleTimer } = useTimer();
 
   if (!puzzle) return null;
 
@@ -56,10 +55,10 @@ export default function PuzzleDetailPage({
   const activeAssembly = assemblies.find(a => a.status === 'in_progress');
   const completedAssemblies = assemblies.filter(a => a.status === 'completed');
 
-  // Meilleur temps parmi les runs terminés
+  // Meilleur temps parmi les runs terminés (en ignorant les runs sans durée enregistrée)
   let bestRun = null;
   for (const run of completedAssemblies) {
-    if (!bestRun || run.total_duration_seconds < bestRun.total_duration_seconds) {
+    if (run.total_duration_seconds > 0 && (!bestRun || run.total_duration_seconds < bestRun.total_duration_seconds)) {
       bestRun = run;
     }
   }
@@ -69,12 +68,13 @@ export default function PuzzleDetailPage({
 
   const statusInfo = STATUS_LABELS[puzzle.status] || STATUS_LABELS.in_stash;
 
-  // Lancer un nouvel assemblage directement sans popup de confirmation
+  // Lancer un nouvel assemblage et démarrer son chronomètre persisté en DB
   const handleStartNewRun = async () => {
     try {
       const newRun = await startNewAssembly(puzzle.id);
       if (newRun && newRun.id) {
-        startPuzzleTimer(puzzle.id, newRun.id, 0);
+        clearPuzzleTimer(puzzle.id);
+        await startPuzzleTimer(puzzle.id, newRun.id);
       }
       onRefresh();
     } catch (err) {
@@ -87,7 +87,8 @@ export default function PuzzleDetailPage({
     if (window.confirm(`Êtes-vous sûr de vouloir supprimer définitivement le puzzle "${puzzle.title}" et tout son historique ? Cette action est irréversible.`)) {
       try {
         await deletePuzzle(puzzle.id);
-        if (onPuzzleDeleted) onPuzzleDeleted();
+        clearPuzzleTimer(puzzle.id);
+        if (onPuzzleDeleted) onPuzzleDeleted(puzzle.id);
       } catch (err) {
         alert(err.message || "Erreur lors de la suppression");
       }
@@ -146,6 +147,9 @@ export default function PuzzleDetailPage({
     if (window.confirm(`Supprimer l'historique complet de la Réalisation #${runNumber} ?`)) {
       try {
         await deleteAssembly(assemblyId);
+        if (activeAssembly && activeAssembly.id === assemblyId) {
+          clearPuzzleTimer(puzzle.id);
+        }
         onRefresh();
       } catch (err) {
         alert(err.message);
@@ -432,14 +436,14 @@ export default function PuzzleDetailPage({
                                       setSessionToEdit(sess);
                                       setSessionModalOpen(true);
                                     }}
-                                    className="opacity-0 group-hover:opacity-100 text-atelier-muted hover:text-atelier-text p-1 transition-opacity"
+                                    className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 text-atelier-muted hover:text-atelier-text p-1 transition-opacity"
                                     title="Modifier la session"
                                   >
                                     <Edit2 className="w-3 h-3" />
                                   </button>
                                   <button
                                     onClick={() => handleDeleteSession(sess.id)}
-                                    className="opacity-0 group-hover:opacity-100 text-atelier-muted hover:text-red-600 p-1 transition-opacity"
+                                    className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 text-atelier-muted hover:text-red-600 p-1 transition-opacity"
                                     title="Supprimer la session"
                                   >
                                     <Trash2 className="w-3 h-3" />
@@ -489,7 +493,7 @@ export default function PuzzleDetailPage({
 
             {/* Photo principale en grand */}
             {puzzle.cover_image_url ? (
-              <div className="relative rounded-xl overflow-hidden border border-atelier-border aspect-4/3 bg-atelier-subtle group">
+              <div className="relative rounded-xl overflow-hidden border border-atelier-border aspect-[4/3] bg-atelier-subtle group">
                 <img
                   src={puzzle.cover_image_url}
                   alt={puzzle.title}
@@ -506,8 +510,8 @@ export default function PuzzleDetailPage({
               </div>
             )}
 
-            {/* Miniatures supplémentaires */}
-            {puzzle.images && puzzle.images.length > 1 && (
+            {/* Miniatures & actions (y compris lorsqu'il n'y a qu'une seule photo) */}
+            {puzzle.images && puzzle.images.length >= 1 && (
               <div className="grid grid-cols-4 gap-2 pt-2">
                 {puzzle.images.map(img => (
                   <div
@@ -518,8 +522,8 @@ export default function PuzzleDetailPage({
                   >
                     <img src={img.thumbnail_url} alt="" className="w-full h-full object-cover" />
                     
-                    {/* Actions sur image */}
-                    <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center gap-1.5 transition-opacity">
+                    {/* Actions sur image (accessibles sur mobile et desktop) */}
+                    <div className="absolute inset-0 bg-black/45 sm:bg-black/60 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 flex items-center justify-center gap-1.5 transition-opacity">
                       {!img.is_cover && (
                         <button
                           onClick={() => handleSetCover(img.id)}

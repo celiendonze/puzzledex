@@ -18,7 +18,7 @@ const PIECE_COUNT_RANGES = [
   { id: '500', label: '500 pcs', min: 500, max: 500 },
   { id: '501-999', label: '501 - 999 pcs', min: 501, max: 999 },
   { id: '1000', label: '1 000 pcs', min: 1000, max: 1000 },
-  { id: '1500+', label: '1 500+ pcs', min: 1500, max: 999999 },
+  { id: '>1000', label: '> 1 000 pcs', min: 1001, max: 999999 },
 ];
 
 export default function CatalogPage({
@@ -77,12 +77,13 @@ export default function CatalogPage({
 
         if (sortBy === 'title') {
           return sortOrder === 'asc'
-            ? valA.localeCompare(valB)
-            : valB.localeCompare(valA);
+            ? (valA || '').localeCompare(valB || '')
+            : (valB || '').localeCompare(valA || '');
         }
 
-        valA = valA || 0;
-        valB = valB || 0;
+        valA = valA ?? 0;
+        valB = valB ?? 0;
+        if (valA === valB) return 0;
         return sortOrder === 'asc' ? (valA > valB ? 1 : -1) : (valA < valB ? 1 : -1);
       });
   }, [puzzles, searchTerm, selectedStatus, selectedRange, selectedBrand, sortBy, sortOrder]);
@@ -115,9 +116,10 @@ export default function CatalogPage({
             <select
               value={`${sortBy}_${sortOrder}`}
               onChange={e => {
-                const [sb, so] = e.target.value.split('_');
-                setSortBy(sb);
-                setSortOrder(so);
+                const val = e.target.value;
+                const lastIdx = val.lastIndexOf('_');
+                setSortBy(val.slice(0, lastIdx));
+                setSortOrder(val.slice(lastIdx + 1));
               }}
               className="px-3 py-1.5 rounded-lg bg-atelier-bg border border-atelier-border text-atelier-text text-xs font-semibold focus:outline-none focus:border-atelier-primary cursor-pointer"
             >
