@@ -217,16 +217,16 @@ export function formatDigitalTime(totalSeconds) {
 
 export function formatFriendlyDuration(totalSeconds) {
   const sec = Math.max(0, Math.floor(totalSeconds || 0));
-  if (sec === 0) return '0 min';
+  if (sec === 0) return '0s';
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
 
   if (h > 0) {
-    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
   }
   if (m > 0) {
-    return `${m}m`;
+    return `${m}m ${String(s).padStart(2, '0')}s`;
   }
   return `${s}s`;
 }

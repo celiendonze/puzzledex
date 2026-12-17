@@ -66,6 +66,14 @@ export default function PuzzleDetailPage({
   // Temps total cumulé sur tous les runs
   const grandTotalSeconds = assemblies.reduce((acc, a) => acc + (a.total_duration_seconds || 0), 0);
 
+  const formatPiecesPerMinute = (pieceCount, durationSeconds) => {
+    if (!pieceCount || !durationSeconds || durationSeconds <= 0) return null;
+    const ppm = Math.round(((pieceCount * 60) / durationSeconds) * 100) / 100;
+    return `${ppm} pcs/min`;
+  };
+
+  const bestRunPpm = bestRun ? formatPiecesPerMinute(puzzle.piece_count, bestRun.total_duration_seconds) : null;
+
   const statusInfo = STATUS_LABELS[puzzle.status] || STATUS_LABELS.in_stash;
 
   // Lancer un nouvel assemblage et démarrer son chronomètre persisté en DB
@@ -191,67 +199,61 @@ export default function PuzzleDetailPage({
       {/* Titre & Badges Principaux */}
       <div className="bg-atelier-surface border border-atelier-border rounded-2xl p-6 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 mb-2">
-              <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-md border ${statusInfo.bg}`}>
-                {statusInfo.label}
-              </span>
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-black/75 text-white">
-                {puzzle.piece_count.toLocaleString('fr-FR')} pièces
-              </span>
+          <div className="flex items-start gap-3.5 min-w-0">
+            {puzzle.cover_image_url && (
+              <div className="lg:hidden w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-xl overflow-hidden border border-atelier-border bg-atelier-subtle flex items-center justify-center">
+                <img
+                  src={puzzle.cover_image_url}
+                  alt={puzzle.title}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-md border ${statusInfo.bg}`}>
+                  {statusInfo.label}
+                </span>
+                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-black/75 text-white">
+                  {puzzle.piece_count.toLocaleString('fr-FR')} pièces
+                </span>
+              </div>
+              <h1 className="font-serif text-2xl sm:text-3xl font-bold text-atelier-text tracking-tight">
+                {puzzle.title}
+              </h1>
+              <p className="text-sm text-atelier-muted mt-1">
+                {puzzle.brand || 'Marque non spécifiée'} {puzzle.dimensions ? `• Format ${puzzle.dimensions}` : ''}
+              </p>
             </div>
-            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-atelier-text tracking-tight">
-              {puzzle.title}
-            </h1>
-            <p className="text-sm text-atelier-muted mt-1">
-              {puzzle.brand || 'Marque non spécifiée'} {puzzle.dimensions ? `• Format ${puzzle.dimensions}` : ''}
-            </p>
           </div>
 
-          {/* Synthèse des records & Bouton Recommencer */}
-          <div className="flex flex-wrap items-center gap-3">
-            {bestRun && (
-              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-atelier-primaryLight border border-atelier-primary/30 text-atelier-primary text-xs font-semibold">
-                <Trophy className="w-4 h-4" />
-                <div>
-                  <div className="text-[10px] uppercase font-bold tracking-wider opacity-80">Meilleur temps</div>
-                  <div className="text-sm font-bold font-mono">{formatFriendlyDuration(bestRun.total_duration_seconds)}</div>
+          {/* Synthèse des records */}
+          {(bestRun || completedAssemblies.length > 0) && (
+            <div className="flex flex-wrap items-center gap-3">
+              {bestRun && (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-atelier-primaryLight border border-atelier-primary/30 text-atelier-primary text-xs font-semibold">
+                  <Trophy className="w-4 h-4 shrink-0" />
+                  <div>
+                    <div className="text-[10px] uppercase font-bold tracking-wider opacity-80">Meilleur temps</div>
+                    <div className="text-sm font-bold font-mono">{formatFriendlyDuration(bestRun.total_duration_seconds)}</div>
+                    {bestRunPpm && (
+                      <div className="text-[11px] font-mono opacity-85">{bestRunPpm}</div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {completedAssemblies.length > 0 && (
-              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-atelier-subtle border border-atelier-border text-atelier-text text-xs font-semibold">
-                <Repeat className="w-4 h-4 text-atelier-muted" />
-                <div>
-                  <div className="text-[10px] uppercase font-bold tracking-wider text-atelier-muted">Assemblages</div>
-                  <div className="text-sm font-bold">{completedAssemblies.length} terminé{completedAssemblies.length > 1 ? 's' : ''}</div>
+              {completedAssemblies.length > 0 && (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-atelier-subtle border border-atelier-border text-atelier-text text-xs font-semibold">
+                  <Repeat className="w-4 h-4 text-atelier-muted shrink-0" />
+                  <div>
+                    <div className="text-[10px] uppercase font-bold tracking-wider text-atelier-muted">Assemblages</div>
+                    <div className="text-sm font-bold">{completedAssemblies.length} terminé{completedAssemblies.length > 1 ? 's' : ''}</div>
+                  </div>
                 </div>
-              </div>
-            )}
-
-            {/* Bouton pour lancer un nouvel assemblage */}
-            <button
-              onClick={handleStartNewRun}
-              className="flex items-center gap-1.5 bg-atelier-primary hover:bg-atelier-primaryHover text-white px-4 py-2.5 rounded-xl text-sm font-semibold shadow-xs transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{assemblies.length === 0 ? 'Commencer ce puzzle' : 'Recommencer ce puzzle'}</span>
-            </button>
-
-            {/* Bouton pour ajouter un temps manuel */}
-            <button
-              onClick={() => {
-                setManualTimeTargetAssemblyId(null);
-                setManualTimeModalOpen(true);
-              }}
-              className="flex items-center gap-1.5 bg-atelier-surface hover:bg-atelier-subtle text-atelier-text border border-atelier-border px-3.5 py-2.5 rounded-xl text-sm font-semibold shadow-2xs transition-colors cursor-pointer"
-              title="Ajouter un temps manuellement sans passer par le chronomètre"
-            >
-              <Clock className="w-4 h-4 text-atelier-primary" />
-              <span>+ Ajouter un temps</span>
-            </button>
-          </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -306,13 +308,15 @@ export default function PuzzleDetailPage({
 
           {/* Section Historique des Réalisations */}
           <div className="bg-atelier-surface border border-atelier-border rounded-2xl p-6 shadow-xs">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-serif text-xl font-bold text-atelier-text flex items-center gap-2">
-                <span>Historique des réalisations</span>
-                <span className="text-xs font-normal text-atelier-muted">({assemblies.length})</span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 mb-4">
+              <h2 className="font-serif text-xl font-bold text-atelier-text">
+                Historique des réalisations{' '}
+                <span className="text-xs font-sans font-normal text-atelier-muted align-middle">
+                  ({assemblies.length})
+                </span>
               </h2>
 
-              <span className="text-xs text-atelier-muted">
+              <span className="text-xs text-atelier-muted shrink-0">
                 Temps total cumulé : <strong className="text-atelier-text font-mono">{formatFriendlyDuration(grandTotalSeconds)}</strong>
               </span>
             </div>
@@ -362,9 +366,16 @@ export default function PuzzleDetailPage({
                         </div>
 
                         <div className="flex items-center gap-3">
-                          <span className="text-sm font-bold font-mono text-atelier-primary">
-                            ⏱️ {formatFriendlyDuration(run.total_duration_seconds)}
-                          </span>
+                          <div className="flex flex-col items-start sm:items-end leading-tight">
+                            <span className="text-sm font-bold font-mono text-atelier-primary">
+                              ⏱️ {formatFriendlyDuration(run.total_duration_seconds)}
+                            </span>
+                            {run.status === 'completed' && formatPiecesPerMinute(puzzle.piece_count, run.total_duration_seconds) && (
+                              <span className="text-[11px] font-mono text-atelier-muted mt-0.5">
+                                {formatPiecesPerMinute(puzzle.piece_count, run.total_duration_seconds)}
+                              </span>
+                            )}
+                          </div>
                           <span className="text-xs text-atelier-muted">
                             ({run.sessions_count || 0} session{(run.sessions_count || 0) > 1 ? 's' : ''})
                           </span>
@@ -491,13 +502,13 @@ export default function PuzzleDetailPage({
               </label>
             </div>
 
-            {/* Photo principale en grand */}
+            {/* Photo principale en grand (affichée en entier sans recadrage) */}
             {puzzle.cover_image_url ? (
-              <div className="relative rounded-xl overflow-hidden border border-atelier-border aspect-[4/3] bg-atelier-subtle group">
+              <div className="relative rounded-xl overflow-hidden border border-atelier-border bg-atelier-subtle group">
                 <img
                   src={puzzle.cover_image_url}
                   alt={puzzle.title}
-                  className="w-full h-full object-cover"
+                  className="w-full h-auto max-h-[600px] object-contain block mx-auto"
                 />
                 <div className="absolute bottom-2 left-2 bg-black/70 text-white text-[11px] font-semibold px-2 py-0.5 rounded">
                   Couverture principale
@@ -516,11 +527,11 @@ export default function PuzzleDetailPage({
                 {puzzle.images.map(img => (
                   <div
                     key={img.id}
-                    className={`relative rounded-lg overflow-hidden border aspect-square group ${
+                    className={`relative rounded-lg overflow-hidden border aspect-square bg-atelier-subtle group ${
                       img.is_cover ? 'ring-2 ring-atelier-primary border-transparent' : 'border-atelier-border'
                     }`}
                   >
-                    <img src={img.thumbnail_url} alt="" className="w-full h-full object-cover" />
+                    <img src={img.url || img.thumbnail_url} alt="" className="w-full h-full object-contain" />
                     
                     {/* Actions sur image (accessibles sur mobile et desktop) */}
                     <div className="absolute inset-0 bg-black/45 sm:bg-black/60 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 flex items-center justify-center gap-1.5 transition-opacity">

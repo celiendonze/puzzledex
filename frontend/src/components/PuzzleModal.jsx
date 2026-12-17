@@ -403,8 +403,8 @@ export default function PuzzleModal({ isOpen, onClose, onSave, puzzleToEdit, ava
               </label>
               <div className="flex items-center gap-4">
                 {imagePreview ? (
-                  <div className="relative w-20 h-20 rounded-lg overflow-hidden border border-atelier-border shrink-0">
-                    <img src={imagePreview} alt="Aperçu" className="w-full h-full object-cover" />
+                  <div className="relative w-20 h-20 rounded-lg overflow-hidden border border-atelier-border bg-atelier-subtle shrink-0">
+                    <img src={imagePreview} alt="Aperçu" className="w-full h-full object-contain" />
                     <button
                       type="button"
                       onClick={() => { setInitialImageFile(null); setImagePreview(null); }}

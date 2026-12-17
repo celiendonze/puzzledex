@@ -24,11 +24,11 @@ export default function PuzzleCard({ puzzle, onSelect, onQuickTimer }) {
     >
       {/* Zone Image */}
       <div className="relative h-48 bg-atelier-subtle overflow-hidden flex items-center justify-center">
-        {puzzle.thumbnail_url ? (
+        {puzzle.cover_image_url || puzzle.thumbnail_url ? (
           <img
-            src={puzzle.thumbnail_url}
+            src={puzzle.cover_image_url || puzzle.thumbnail_url}
             alt={puzzle.title}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+            className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
             loading="lazy"
           />
         ) : (

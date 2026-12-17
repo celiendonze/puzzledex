@@ -102,7 +102,7 @@ export default function StatsPage() {
             <span className="text-xs font-bold uppercase tracking-wider text-atelier-muted">Temps total passé</span>
             <Clock className="w-5 h-5" />
           </div>
-          <div className="text-3xl font-bold text-atelier-text font-mono">
+          <div className="text-2xl sm:text-3xl xl:text-2xl font-bold text-atelier-text font-mono whitespace-nowrap">
             {formatFriendlyDuration(stats.total_time_spent_seconds)}
           </div>
           <div className="text-xs text-atelier-muted mt-2">
@@ -122,7 +122,7 @@ export default function StatsPage() {
           </div>
           <div className="text-xs text-atelier-muted mt-2">
             {stats.average_pieces_per_hour > 0
-              ? `${stats.average_pieces_per_hour} pièces/h (~${Math.round(100 / (stats.average_pieces_per_minute || 1))} min/100 pcs)`
+              ? `${stats.average_pieces_per_hour} pièces/h (~${formatFriendlyDuration(Math.round((100 / (stats.average_pieces_per_minute || 1)) * 60))}/100 pcs)`
               : 'En attente de puzzles terminés'}
           </div>
         </div>
@@ -246,7 +246,7 @@ export default function StatsPage() {
                       <span>Temps / 100 pcs :</span>
                       <span className="font-mono text-atelier-text">
                         {tier.average_pieces_per_minute > 0
-                          ? `~${Math.round(100 / tier.average_pieces_per_minute)} min`
+                          ? `~${formatFriendlyDuration(Math.round((100 / tier.average_pieces_per_minute) * 60))}`
                           : '—'}
                       </span>
                     </div>

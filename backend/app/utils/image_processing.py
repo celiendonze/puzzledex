@@ -36,13 +36,12 @@ def process_and_save_image(image_bytes: bytes, image_id: str) -> dict:
     orig.save(original_path, format="WEBP", quality=WEBP_QUALITY, method=6)
     file_size = original_path.stat().st_size
 
-    # 2. Sauvegarde de la miniature
+    # 2. Sauvegarde de la miniature (sans recadrage, ratio d'origine conservé)
     thumb_name = f"{image_id}_thumb.webp"
     thumb_path = THUMBNAILS_DIR / thumb_name
     
-    # Recadrage centré carré pour des cartes homogènes
-    from PIL import ImageOps
-    thumb = ImageOps.fit(img, (THUMBNAIL_DIMENSION, THUMBNAIL_DIMENSION), Image.Resampling.LANCZOS)
+    thumb = img.copy()
+    thumb.thumbnail((THUMBNAIL_DIMENSION, THUMBNAIL_DIMENSION), Image.Resampling.LANCZOS)
     thumb.save(thumb_path, format="WEBP", quality=WEBP_QUALITY, method=6)
 
     return {

@@ -10,17 +10,38 @@ import BackupPage from './pages/BackupPage';
 import PuzzleModal from './components/PuzzleModal';
 import { getPuzzles, getPuzzle, createPuzzle, updatePuzzle, uploadImage, getBrands } from './api';
 
+function parseLocation(pathname) {
+  if (pathname === '/stats') return { view: 'stats', puzzleId: null };
+  if (pathname === '/backup') return { view: 'backup', puzzleId: null };
+  const puzzleMatch = pathname.match(/^\/puzzle\/([^/]+)$/);
+  if (puzzleMatch) return { view: 'detail', puzzleId: decodeURIComponent(puzzleMatch[1]) };
+  return { view: 'catalog', puzzleId: null };
+}
+
+function getPathForView(view, puzzleId = null) {
+  if (view === 'detail' && puzzleId) return `/puzzle/${encodeURIComponent(puzzleId)}`;
+  if (view === 'stats') return '/stats';
+  if (view === 'backup') return '/backup';
+  return '/';
+}
+
 function AppContent() {
-  const [currentView, setCurrentView] = useState('catalog'); // 'catalog' | 'detail' | 'stats' | 'backup'
+  const initialRoute = parseLocation(window.location.pathname);
+  const [currentView, setCurrentView] = useState(initialRoute.view); // 'catalog' | 'detail' | 'stats' | 'backup'
   const [puzzles, setPuzzles] = useState([]);
   const [brands, setBrands] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Vue détail d'un puzzle
-  const [selectedPuzzleId, setSelectedPuzzleId] = useState(null);
+  const [selectedPuzzleId, setSelectedPuzzleId] = useState(initialRoute.puzzleId);
   const [selectedPuzzleDetail, setSelectedPuzzleDetail] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const detailRequestIdRef = useRef(0);
+  const currentViewRef = useRef(initialRoute.view);
+
+  useEffect(() => {
+    currentViewRef.current = currentView;
+  }, [currentView]);
 
   // Modale d'ajout / édition de puzzle
   const [modalOpen, setModalOpen] = useState(false);
@@ -91,11 +112,94 @@ function AppContent() {
     };
   }, [fetchPuzzles, fetchPuzzleDetail, selectedPuzzleId]);
 
-  const handleSelectPuzzle = (id) => {
-    setSelectedPuzzleId(id);
-    fetchPuzzleDetail(id);
-    setCurrentView('detail');
+  // Initialisation de l'historique navigateur pour que le bouton Retour mobile (PWA) revienne à l'accueil
+  useEffect(() => {
+    const initial = parseLocation(window.location.pathname);
+    if (initial.view === 'catalog') {
+      window.history.replaceState({ view: 'catalog', puzzleId: null, isRoot: true }, '', '/');
+    } else {
+      window.history.replaceState({ view: 'catalog', puzzleId: null, isRoot: true }, '', '/');
+      window.history.pushState(
+        { view: initial.view, puzzleId: initial.puzzleId, isRoot: false },
+        '',
+        getPathForView(initial.view, initial.puzzleId)
+      );
+      if (initial.view === 'detail' && initial.puzzleId) {
+        fetchPuzzleDetail(initial.puzzleId);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Écoute du bouton Retour / Suivant du navigateur et de la PWA mobile
+  useEffect(() => {
+    const handlePopState = (event) => {
+      setModalOpen(false);
+      const target =
+        event.state && event.state.view
+          ? { view: event.state.view, puzzleId: event.state.puzzleId || null }
+          : parseLocation(window.location.pathname);
+
+      if (target.view === 'detail' && target.puzzleId) {
+        setSelectedPuzzleId(target.puzzleId);
+        fetchPuzzleDetail(target.puzzleId);
+        setCurrentView('detail');
+      } else {
+        const wasNonCatalog = currentViewRef.current !== 'catalog';
+        setCurrentView(target.view);
+        setSelectedPuzzleId(null);
+        if (target.view === 'catalog' && wasNonCatalog) {
+          fetchPuzzles({ silent: true });
+        }
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [fetchPuzzles, fetchPuzzleDetail]);
+
+  // Navigation centralisée avec synchronisation de l'historique (Retour -> toujours vers l'accueil)
+  const navigateTo = useCallback((view, puzzleId = null, { refreshPuzzles = false, clearDeleted = false } = {}) => {
+    if (view === 'catalog') {
+      currentViewRef.current = 'catalog';
+      setCurrentView('catalog');
+      setSelectedPuzzleId(null);
+      if (clearDeleted) setSelectedPuzzleDetail(null);
+      if (refreshPuzzles) fetchPuzzles({ silent: true });
+
+      if (window.history.state && !window.history.state.isRoot) {
+        if (clearDeleted) {
+          window.history.replaceState({ view: 'catalog', puzzleId: null, isRoot: false }, '', '/');
+        }
+        window.history.back();
+      } else {
+        window.history.replaceState({ view: 'catalog', puzzleId: null, isRoot: true }, '', '/');
+      }
+      return;
+    }
+
+    const path = getPathForView(view, puzzleId);
+    const nextState = { view, puzzleId, isRoot: false };
+    if (window.history.state && !window.history.state.isRoot) {
+      window.history.replaceState(nextState, '', path);
+    } else {
+      window.history.pushState(nextState, '', path);
+    }
+
+    currentViewRef.current = view;
+    if (view === 'detail' && puzzleId) {
+      setSelectedPuzzleId(puzzleId);
+      fetchPuzzleDetail(puzzleId);
+      setCurrentView('detail');
+    } else {
+      setCurrentView(view);
+      setSelectedPuzzleId(null);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [fetchPuzzles, fetchPuzzleDetail]);
+
+  const handleSelectPuzzle = (id) => {
+    navigateTo('detail', id);
   };
 
   // Action rapide depuis la carte : démarrer / reprendre le timer (en DB) et aller sur la fiche
@@ -138,8 +242,7 @@ function AppContent() {
       <Header
         currentView={currentView}
         setCurrentView={(view) => {
-          setCurrentView(view);
-          if (view !== 'detail') setSelectedPuzzleId(null);
+          navigateTo(view, null, { refreshPuzzles: view === 'catalog' && currentView !== 'catalog' });
         }}
         onOpenCreateModal={() => {
           setPuzzleToEdit(null);
@@ -173,9 +276,7 @@ function AppContent() {
             <PuzzleDetailPage
               puzzle={selectedPuzzleDetail}
               onBack={() => {
-                setCurrentView('catalog');
-                setSelectedPuzzleId(null);
-                fetchPuzzles({ silent: true });
+                navigateTo('catalog', null, { refreshPuzzles: true });
               }}
               onRefresh={() => {
                 fetchPuzzleDetail(selectedPuzzleId, { silent: true });
@@ -187,10 +288,7 @@ function AppContent() {
               }}
               onPuzzleDeleted={(deletedId) => {
                 if (deletedId) clearPuzzleTimer(deletedId);
-                setSelectedPuzzleId(null);
-                setSelectedPuzzleDetail(null);
-                setCurrentView('catalog');
-                fetchPuzzles({ silent: true });
+                navigateTo('catalog', null, { refreshPuzzles: true, clearDeleted: true });
               }}
             />
           ) : (
